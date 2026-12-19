@@ -187,17 +187,17 @@ function engine(){
 }
 async function read(file,demo=false){
  let id=++serial
- show('ตรวจยอดสลิป','<img id="pic" alt="ภาพสลิป"><div id="info">กำลังอ่านยอดเงิน…</div><form id="check"><label>ยอดเงิน (บาท)<input required type="number" step=".01" min="0.01" max="999999" inputmode="decimal" id="amount" placeholder="กรอกยอดเองได้"></label><p id="earned"></p><button class="primary" id="add" disabled>ส่งให้ร้านตรวจ</button></form><button class="minor" onclick="serial++;upload()">เลือกรูปใหม่</button>')
+ show('ตรวจยอดสลิป','<img id="pic" alt="ภาพสลิป"><div id="info">กำลังอ่านยอดเงิน…</div><form id="check"><label>ยอดเงิน (บาท)<input required type="number" step=".01" min="0.01" max="999999" inputmode="decimal" id="amount" placeholder="กรอกยอดเองได้"></label><p id="earned"></p><button class="primary" id="add" disabled>รับแต้มทันที</button></form><button class="minor" onclick="serial++;upload()">เลือกรูปใหม่</button>')
  let a=document.getElementById('amount'),changed=false;a.min=cfg.rate
  pic.src=URL.createObjectURL(file)
- a.oninput=()=>{changed=true;let n=Math.floor(+a.value/cfg.rate);earned.textContent=n>0?'เมื่ออนุมัติจะได้รับ '+n+' แต้ม':'ยอดขั้นต่ำ '+cfg.rate+' บาท';add.disabled=!a.checkValidity()}
+ a.oninput=()=>{changed=true;let n=Math.floor(+a.value/cfg.rate);earned.textContent=n>0?'จะได้รับ '+n+' แต้ม':'ยอดขั้นต่ำ '+cfg.rate+' บาท';add.disabled=!a.checkValidity()}
  check.onsubmit=async e=>{
  e.preventDefault();if(id!==serial||add.disabled)return
  let btn=add;btn.disabled=true
  try{let image=await jpeg(file,1500)
  if(id!==serial)return
  let data=await api('submit',{image,cents:Math.round(a.value*100),rate:cfg.rate})
- apply(data);if(id===serial)show('ส่งสลิปแล้ว','<p>รอร้านตรวจสอบ แต้มจะเข้าบัตรหลังอนุมัติ</p><button class="primary" onclick="summary()">ดูประวัติ</button>')
+ apply(data);if(id===serial){if(!data.credited){show('ส่งสลิปแล้ว','ระบบเดิมยังรอลงแต้ม กรุณาอย่าส่งซ้ำ');return}modal.close();let notice=document.createElement('div');notice.setAttribute('role','status');notice.style.cssText='position:fixed;top:9%;left:50%;transform:translateX(-50%);background:#fffaf2;color:#355577;border:1px solid #dbc28c;box-shadow:0 6px 22px #44668833;padding:10px 22px;z-index:30;border-radius:40px;white-space:nowrap;pointer-events:none';notice.textContent='♫ ได้รับ +'+data.credited+' แต้ม · รวม '+total()+' แต้ม';document.body.append(notice);setTimeout(()=>notice.remove(),2800)}
  }catch(e){fail(e)}finally{btn.disabled=false}
  }
  try{
@@ -225,7 +225,7 @@ async function api(action,data={}){
  const headers={'content-type':'application/json','x-mf':'1'}
  if(shopSession&&(action.startsWith('admin')||['init','logout','changePassword'].includes(action)))headers['x-mf-session']=shopSession
  const abort=new AbortController(),deadline=setTimeout(()=>abort.abort(),action==='init'?9000:45000);let res;try{res=await fetch('/api',{signal:abort.signal,method:'POST',headers,body:JSON.stringify({action,...(['create','state','submit','profile'].includes(action)?{key}:{}),...data}),cache:'no-store'})}finally{clearTimeout(deadline)}
- if(res.ok&&action==='adminImage')return URL.createObjectURL(await res.blob())
+
  let value=await res.json().catch(()=>({error:'เชื่อมต่อระบบไม่ได้ กรุณาลองใหม่'}))
  if(res.status===403&&shopSession){sessionSet('');adminData=null;modal.close()}
  if(value.error||!res.ok)throw Error(value.error||'กรุณาลองใหม่')
@@ -247,7 +247,7 @@ function apply(d){
  let h=document.querySelector('article h2');h.textContent=member.name||'My Melody';h.style.font=member.name?'bold 22px thai':''
  idBtn.textContent='บัตร '+member.id+' · จัดการบัตร'
  let wait=rows.filter(r=>r.status==='pending').length
- pending.textContent=wait?'รอตรวจ '+wait+' รายการ':''
+ pending.textContent=wait?'รายการเดิมรอลงแต้ม '+wait+' รายการ':''
  if(!card.hidden&&(before!==member.id||old!==total()||previousGoal!==cfg.goal)){
  let g=cfg.goal,same=before===member.id&&total()>=old
  draw(same?(old%g)*20/g:0,same&&old%g>0&&old%g+total()-old>g)
@@ -293,38 +293,34 @@ function restore(){show('กู้คืนบัตร','<p>บัตรที�
 async function recover(){let k=restoreCode.value.trim().toLowerCase(),d=await api('state',{key:k});job++;modal.close();remember(k);home.hidden=true;card.hidden=false;member=null;apply(d)}
 function details(){show('รายละเอียดบัตร','<b>'+esc(cfg.shop)+'</b><p class="pre">'+esc(cfg.description)+'</p><p>ทุก '+cfg.rate+' บาท รับ 1 แต้ม<br>ปัดเศษลงแยกต่อสลิป · '+cfg.goal+' แต้มเต็มโหล</p><p class="pre">'+esc(cfg.reward)+'</p><button class="pill" onclick="backup()">เก็บรหัสกู้คืนบัตร</button>')}
 const dateText=t=>new Date(t).toLocaleString('th-TH',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Bangkok'})
-function historyUI(list){return list.map(r=>'<div class="row"><span>'+({pending:'รอตรวจ',approved:'อนุมัติแล้ว',rejected:'ไม่อนุมัติ',adjust:'ร้านปรับแต้ม'}[r.status])+(r.cents?' · '+r.cents/100+' บาท':'')+'<br><small>'+dateText(r.created)+'<br>'+esc(r.note)+'</small></span><b>'+(r.p>0?'+':'')+r.p+' แต้ม</b></div>').join('')||'<p>ยังไม่มีรายการ</p>'}
+function historyUI(list){return list.map(r=>'<div class="row"><span>'+({pending:'รายการเดิมรอลงแต้ม',approved:'รับแต้มแล้ว',rejected:'ไม่อนุมัติ',adjust:'ร้านปรับแต้ม'}[r.status])+(r.cents?' · '+r.cents/100+' บาท':'')+'<br><small>'+dateText(r.created)+'<br>'+esc(r.note)+'</small></span><b>'+(r.p>0?'+':'')+r.p+' แต้ม</b></div>').join('')||'<p>ยังไม่มีรายการ</p>'}
 async function summary(){await sync();show('สรุปแต้มทั้งหมด','<strong>'+total()+'</strong> แต้ม<p>เต็มแล้ว '+Math.floor(total()/cfg.goal)+' โหล</p><button class="pill" onclick="summary()">อัปเดตประวัติ</button>'+historyUI(rows))}
 const socials={line:'LINE',facebook:'Facebook',instagram:'Instagram'}
 function contact(){show('ติดต่อร้าน',Object.keys(socials).filter(k=>cfg[k]).map(k=>'<div class="row">'+socials[k]+(/^https:\/\/[^\s]+$/i.test(cfg[k])?'<a rel="noopener noreferrer" target="_blank" href="'+esc(cfg[k])+'">เปิดช่องทาง</a>':'<span>'+esc(cfg[k])+'</span>')+'</div>').join('')||'ร้านยังไม่ได้ระบุช่องทางติดต่อ')}
-function upload(){show('แนบสลิปสะสมแต้ม','<small>ตรวจยอดที่อ่านได้ก่อนส่ง ภาพสลิปจะส่งให้ร้านตรวจและลบออกหลังพิจารณา กรุณาใช้เฉพาะสลิปของร้านนี้</small><p><button class="primary" onclick="slip.click()">เลือกรูปสลิป</button></p><input hidden id="slip" type="file" accept="image/*">');slip.onchange=()=>{if(slip.files[0])read(slip.files[0])}}
+function upload(){show('แนบสลิปสะสมแต้ม','<small>ตรวจยอดที่อ่านได้ก่อนส่ง ภาพสลิปจะรับแต้มทันทีและลบออกหลังพิจารณา กรุณาใช้เฉพาะสลิปของร้านนี้</small><p><button class="primary" onclick="slip.click()">เลือกรูปสลิป</button></p><input hidden id="slip" type="file" accept="image/*">');slip.onchange=()=>{if(slip.files[0])read(slip.files[0])}}
 async function copyShop(btn){
  const url=location.origin+'/'
  try{await navigator.clipboard.writeText(url);btn.textContent='คัดลอกแล้ว ✓'}
  catch{show('หลังบ้าน · ลิงก์ร้าน',tabs+'<textarea id="shareField" readonly>'+esc(url)+'</textarea><small>แตะค้างเพื่อคัดลอกลิงก์สำหรับลูกค้า</small>');shareField.select()}
 }
-const tabs='<div class="adminNav"><button class="pill" onclick="admin()">สลิปและลูกค้า</button><button class="pill" onclick="settings()">ตั้งค่าร้าน</button><button class="pill" onclick="copyShop(this)">คัดลอกลิงก์ร้าน</button><button class="pill" onclick="shopAccess(&quot;changePassword&quot;)">เปลี่ยนรหัสผ่าน</button><button class="pill" onclick="endShop()">ออกจากระบบ</button></div>'
+const tabs='<div class="adminNav"><button class="pill" onclick="admin()">บัตรลูกค้า</button><button class="pill" onclick="settings()">ตั้งค่าร้าน</button><button class="pill" onclick="copyShop(this)">คัดลอกลิงก์ร้าน</button><button class="pill" onclick="shopAccess(&quot;changePassword&quot;)">เปลี่ยนรหัสผ่าน</button><button class="pill" onclick="endShop()">ออกจากระบบ</button></div>'
 let adminData,searchText='',pageStart=0
 async function admin(term=searchText,offset=pageStart){
  const initial=await api('init');if(!initial?.cfg)throw Error('ร้านยังไม่พร้อม');identity=initial;brand(identity.cfg);window.shopReady=true
  if(!identity.owner){sessionSet('');shopAccess(identity.setupRequired?'setup':'login');return}
  searchText=term;pageStart=offset
  let d=adminData=await api('adminList',{term,offset})
- show('หลังบ้าน · '+esc(cfg.shop),tabs+'<h4>สลิปรอตรวจ</h4>'+(d.pending.map((r,i)=>'<div class="row"><span>'+r.card+' · '+r.cents/100+' บาท<br><small>'+dateText(r.created)+'</small></span><button class="pill" onclick="review('+i+')">ตรวจสลิป</button></div>').join('')||'<small>ไม่มีสลิปรอตรวจ</small>')+'<h4>บัตรลูกค้า</h4><form onsubmit="event.preventDefault();admin(lookup.value,0)">'+field('lookup','ค้นหาชื่อหรือเลขบัตร',term)+'<button class="pill">ค้นหา</button></form>'+d.cards.slice(0,30).map((c,i)=>'<div class="row"><span>'+esc(c.name||'สมาชิก')+' · '+c.balance+' แต้ม<br><small>'+c.id+'</small></span><button class="pill" onclick="manage('+i+')">จัดการ</button></div>').join('')+(offset?'<button onclick="admin(searchText,pageStart-30)">ก่อนหน้า</button>':'')+(d.cards.length>30?'<button onclick="admin(searchText,pageStart+30)">ถัดไป</button>':''))
+ show('หลังบ้าน · '+esc(cfg.shop),tabs+(d.pendingCount?'<p>สลิปเก่าที่ยังไม่ได้แต้ม '+d.pendingCount+' รายการ</p><button class="pill" onclick="creditOld(this)">ลงแต้มสลิปเก่าทั้งหมดตามอัตราเดิม</button>':'')+'<h4>บัตรลูกค้า</h4><form onsubmit="event.preventDefault();admin(lookup.value,0)">'+field('lookup','ค้นหาชื่อหรือเลขบัตร',term)+'<button class="pill">ค้นหา</button></form>'+d.cards.slice(0,30).map((c,i)=>'<div class="row"><span>'+esc(c.name||'สมาชิก')+' · '+c.balance+' แต้ม<br><small>'+c.id+'</small></span><button class="pill" onclick="manage('+i+')">จัดการ</button></div>').join('')+(offset?'<button onclick="admin(searchText,pageStart-30)">ก่อนหน้า</button>':'')+(d.cards.length>30?'<button onclick="admin(searchText,pageStart+30)">ถัดไป</button>':''))
 }
 async function manage(i){
  let c=adminData.cards[i],d=await api('adminCard',{card:c.id})
  show('หลังบ้าน · บัตรลูกค้า',tabs+esc(c.name)+' '+c.id+'<p><strong>'+d.rows.reduce((a,r)=>a+r.p,0)+'</strong> แต้ม</p>'+field('delta','เพิ่มหรือลดแต้ม เช่น 5 หรือ -5','','number')+field('reason','เหตุผลที่แสดงให้ลูกค้าเห็น')+'<button class="primary" onclick="adjust('+i+',this)">บันทึกการปรับแต้ม</button>'+historyUI(d.rows))
 }
 async function adjust(i,btn){btn.disabled=true;try{await api('adminAdjust',{card:adminData.cards[i].id,p:+delta.value,note:reason.value});if(member)await sync();await manage(i)}finally{btn.disabled=false}}
-async function review(i){
- let r=adminData.pending[i],url=await api('adminImage',{id:r.id})
- show('หลังบ้าน · ตรวจสลิป',tabs+'<img id="viewSlip" alt="สลิปลูกค้า" src="'+url+'"><p>'+r.card+' · '+r.cents/100+' บาท</p>'+field('verifiedAmount','ยอดที่ร้านตรวจแล้ว (บาท)',(r.cents/100).toFixed(2),'number','step="0.01" min="'+r.rate+'" max="999999"')+'<p id="verifiedPoints"></p><small>ตรวจผู้รับ ยอด และเงินเข้าจริงก่อนอนุมัติ</small>'+field('txn','เลขธุรกรรมบนสลิป (จำเป็นเมื่ออนุมัติ)')+field('remark','หมายเหตุ (จำเป็นเมื่อปฏิเสธ)')+'<button class="primary" onclick="decide('+i+',true,this)">อนุมัติและเพิ่มแต้ม</button><button onclick="decide('+i+',false,this)">ไม่อนุมัติ</button>')
- verifiedAmount.oninput=()=>verifiedPoints.textContent='อนุมัติแล้วจะได้รับ '+Math.floor(Math.round(verifiedAmount.value*100)/(100*r.rate))+' แต้ม'
- verifiedAmount.oninput()
- modal.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true})
+async function creditOld(btn){
+ btn.disabled=true
+ try{await api('adminCreditLegacy',{count:adminData.pendingCount});if(member)await sync();await admin()}finally{btn.disabled=false}
 }
-async function decide(i,approve,btn){btn.disabled=true;try{await api('adminReview',{id:adminData.pending[i].id,approve,cents:Math.round(verifiedAmount.value*100),ref:txn.value,note:remark.value});if(member)await sync();await admin()}finally{btn.disabled=false}}
 const labels={shop:'ชื่อร้าน',title:'ชื่อจดหมาย',subtitle:'คำโปรยหน้าซอง',description:'รายละเอียดบัตร',reward:'ของรางวัลและเงื่อนไข',rate:'จำนวนบาทต่อ 1 แต้ม',goal:'แต้มต่อโหล (1–1,000)',...socials}
 function settings(){
  show('หลังบ้าน · ตั้งค่าร้าน',tabs+'<form id="prefs">'+(cfg.logo?'<img class="thumb" src="'+esc(cfg.logo)+'"><button type="button" onclick="this.previousElementSibling.remove();this.remove()">เอาโลโก้ออก</button>':'')+field('logoFile','รูปโปรไฟล์ร้าน','','file','accept="image/*"')+Object.keys(labels).map(k=>['reward','description'].includes(k)?'<label>'+labels[k]+'<textarea id="f_'+k+'">'+esc(cfg[k])+'</textarea></label>':field('f_'+k,labels[k]+(socials[k]?' · ลิงก์ https:// หรือชื่อบัญชี':''),cfg[k],typeof cfg[k]==='number'?'number':'text',typeof cfg[k]==='number'?'min="1" required':'maxlength="180"')).join('')+'<p><small>อัตราใหม่ใช้กับสลิปที่ส่งหลังบันทึก เปลี่ยนขนาดโหลได้โดยยอดแต้มรวมยังเท่าเดิม</small></p><button class="primary">บันทึกการตั้งค่า</button></form>')
@@ -343,7 +339,7 @@ function shopAccess(mode){
  const setup=mode==='setup',change=mode==='changePassword',login=mode==='login'
  const title=setup?'ตั้งรหัสผ่านร้านครั้งแรก':change?'เปลี่ยนรหัสผ่านร้าน':'หลังบ้านร้านค้า'
  const passwordField=(id,title,kind)=>field(id,title,'','password','required autocomplete="'+kind+'" maxlength="128" '+(kind==='new-password'?'minlength="12"':''))
- show(title,'<form id="shopForm"><small>'+(setup?'เฉพาะเจ้าของร้าน ใช้รหัสเปิดใช้งานครั้งเดียวเพื่อตั้งรหัสผ่านส่วนตัว':login?'ใช้รหัสผ่านร้านเพื่อจัดการบัตรและตรวจสลิป':'ยืนยันรหัสเดิมแล้วตั้งรหัสผ่านใหม่')+'</small>'+
+ show(title,'<form id="shopForm"><small>'+(setup?'เฉพาะเจ้าของร้าน ใช้รหัสเปิดใช้งานครั้งเดียวเพื่อตั้งรหัสผ่านส่วนตัว':login?'ใช้รหัสผ่านร้านเพื่อจัดการบัตรและแต้ม':'ยืนยันรหัสเดิมแล้วตั้งรหัสผ่านใหม่')+'</small>'+
  (setup?field('firstCode','รหัสเปิดใช้งาน','','password','autocomplete="one-time-code" required maxlength="80"'):'')+
  (change?passwordField('oldPass','รหัสผ่านปัจจุบัน','current-password'):'')+
  passwordField('shopPass',login?'รหัสผ่านร้าน':'รหัสผ่านใหม่อย่างน้อย 12 ตัวอักษร',login?'current-password':'new-password')+
